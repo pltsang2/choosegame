@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>低視能顏色辨識遊戲</title>
+    <style>
+        /* CSS reset & 基本設定 */
+        * {
+            box-sizing: border-box;
+            touch-action: manipulation; /* 防止雙擊縮放 */
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #222; /* 深色背景保護眼睛 */
+            font-family: "Microsoft JhengHei", "Heiti TC", sans-serif;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* 頂部問題區 */
+        #question-area {
+            height: 15vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #000;
+            color: #fff;
+            font-size: clamp(2rem, 5vw, 4rem); /* 響應式字體 */
+            font-weight: bold;
+            text-align: center;
+            border-bottom: 3px solid #555;
+            cursor: pointer; /* 提示可點擊重聽 */
+        }
+
+        /* 遊戲主區域 */
+        #game-board {
+            height: 85vh;
+            display: flex;
+            width: 100%;
+        }
+
+        /* 顏色按鈕通用樣式 */
+        .color-btn {
+            flex: 1; /* 左右各佔一半 */
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+            outline: none;
+        }
+
+        .color-btn:active {
+            transform: scale(0.98);
+            opacity: 0.9;
+        }
+
+        /* 左邊按鈕邊框 */
+        #left-btn {
+            border-right: 2px solid #000;
+        }
+
+        /* 反饋遮罩 */
+        #overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: none;
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+            font-size: 10rem;
+            color: white;
+            text-shadow: 0 0 20px black;
+        }
+
+        /* 針對紅色 */
+        .bg-red { background-color: #FF0000; }
+        /* 針對黃色 - 為了對比度，黃色背景上的字如果是黑色會更好，但在這純色塊遊戲不影響 */
+        .bg-yellow { background-color: #FFFF00; }
+        /* 針對藍色 */
+        .bg-blue { background-color: #0044FF; }
+        /* 針對綠色 */
+        .bg-green { background-color: #00CC00; }
+
+        /* 正確時的動畫 */
+        .correct-anim {
+            animation: flash 0.5s;
+        }
+
+        @keyframes flash {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="question-area" onclick="speakQuestion()">
+        </div>
+
+    <div id="game-board">
+        <button id="left-btn" class="color-btn" onclick="checkAnswer('left')"></button>
+        <button id="right-btn" class="color-btn" onclick="checkAnswer('right')"></button>
+    </div>
+
+    <div id="overlay">⭕</div>
+
+    <script>
+        // 定義顏色數據
+        const colors = [
+            { id: 'red', name: '紅色', code: 'bg-red', speech: '紅色' },
+            { id: 'yellow', name: '黃色', code: 'bg-yellow', speech: '黃色' },
+            { id: 'blue', name: '藍色', code: 'bg-blue', speech: '藍色' },
+            { id: 'green', name: '綠色', code: 'bg-green', speech: '綠色' }
+        ];
+
+        let currentTarget = null;
+        let leftColorObj = null;
+        let rightColorObj = null;
+        let isProcessing = false;
+
+        // 初始化
+        window.onload = function() {
+            nextRound();
+        };
+
+        // 產生下一題
+        function nextRound() {
+            isProcessing = false;
+            document.getElementById('overlay').style.display = 'none';
+            
+            // 1. 隨機選一個目標顏色
+            currentTarget = colors[Math.floor(Math.random() * colors.length)];
+            
+            // 2. 隨機選一個干擾顏色 (不能與目標相同)
+            let distractor;
+            do {
+                distractor = colors[Math.floor(Math.random() * colors.length)];
+            } while (distractor.id === currentTarget.id);
+
+            // 3. 隨機決定左右位置 (0 = 左邊是目標, 1 = 右邊是目標)
+            const isLeftTarget = Math.random() < 0.5;
+
+            const leftBtn = document.getElementById('left-btn');
+            const rightBtn = document.getElementById('right-btn');
+            const questionText = document.getElementById('question-area');
+
+            // 清除舊的顏色 class
+            leftBtn.className = 'color-btn';
+            rightBtn.className = 'color-btn';
+            leftBtn.style.visibility = 'visible';
+            rightBtn.style.visibility = 'visible';
+
+            // 設定題目文字
+            questionText.innerText = `邊個係${currentTarget.name}？`;
+
+            // 分配顏色
+            if (isLeftTarget) {
+                leftColorObj = currentTarget;
+                rightColorObj = distractor;
+                leftBtn.classList.add(currentTarget.code);
+                rightBtn.classList.add(distractor.code);
+            } else {
+                leftColorObj = distractor;
+                rightColorObj = currentTarget;
+                leftBtn.classList.add(distractor.code);
+                rightBtn.classList.add(currentTarget.code);
+            }
+
+            // 延遲一點點讀題，避免換頁太快學生反應不過來
+            setTimeout(speakQuestion, 500);
+        }
+
+        // 檢查答案
+        function checkAnswer(side) {
+            if (isProcessing) return; // 防止連續點擊
+
+            let selectedObj = (side === 'left') ? leftColorObj : rightColorObj;
+
+            if (selectedObj.id === currentTarget.id) {
+                // 答對了
+                isProcessing = true;
+                playTone(600, 'sine', 0.1); // 高音叮
+                setTimeout(() => playTone(800, 'sine', 0.2), 150); // 叮叮
+
+                // 視覺效果：隱藏錯誤的那個，凸顯正確
+                if (side === 'left') {
+                    document.getElementById('right-btn').style.visibility = 'hidden';
+                } else {
+                    document.getElementById('left-btn').style.visibility = 'hidden';
+                }
+
+                // 顯示大圈圈
+                const overlay = document.getElementById('overlay');
+                overlay.innerText = '⭕';
+                overlay.style.display = 'flex';
+
+                // 語音鼓勵
+                speak("啱啦！係" + currentTarget.name);
+
+                // 2秒後下一題
+                setTimeout(nextRound, 2000);
+
+            } else {
+                // 答錯了
+                playTone(150, 'sawtooth', 0.3); // 低音嗡
+                // 輕微搖晃效果或是什麼都不做，保留畫面讓學生重試
+                speak("再試一次");
+            }
+        }
+
+        // 語音合成 (Text-to-Speech)
+        function speak(text) {
+            if ('speechSynthesis' in window) {
+                // 停止當前語音
+                window.speechSynthesis.cancel();
+
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'zh-HK'; // 設定廣東話
+                utterance.rate = 0.8; // 語速稍微放慢，適合特殊學生
+                utterance.volume = 1;
+                window.speechSynthesis.speak(utterance);
+            }
+        }
+
+        function speakQuestion() {
+            speak(`邊個係${currentTarget.name}？`);
+        }
+
+        // 產生簡單音效 (無需外部檔案)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playTone(freq, type, duration) {
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            
+            gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+    </script>
+</body>
+</html>
